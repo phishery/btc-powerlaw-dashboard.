@@ -163,6 +163,16 @@
       body.light input[type="number"] {
         border-color: #cbd5e0;
       }
+      .wide-card {
+        grid-column: span 2;
+        }
+
+        /* On small screens, let it go back to single width */
+        @media (max-width: 640px) {
+        .wide-card {
+            grid-column: span 1;
+        }
+        }
     </style>
   </head>
   <body>
@@ -181,6 +191,7 @@
         <div class="label">As of</div>
         <div id="asOf" class="value">—</div>
         <div id="daysSince" class="small">Days since genesis: —</div>
+        <div class="small" id="dataStatus">Data status: —</div>
         <div class="small" id="refreshNote"></div>
       </div>
       <div class="card">
@@ -202,35 +213,70 @@
       </div>
 
       <!-- NEW: DCA Adjuster card -->
-      <div class="card">
-        <div class="label">DCA adjuster</div>
-        <div class="small">
-          Enter your usual DCA size. This suggests scaling it up or down based on
-          how far price is from the model. Not financial advice—just a helper.
-        </div>
-        <div style="margin-top: 0.5rem;">
-          <label class="small" for="dcaBase">Base DCA amount (USD)</label>
-          <input
-            id="dcaBase"
-            type="number"
-            min="0"
-            step="10"
-            value="100"
-            inputmode="decimal"
-          />
-        </div>
-        <div
-          class="small"
-          id="dcaMultiplierText"
-          style="margin-top: 0.5rem;"
-        >
-          Multiplier: —
-        </div>
-        <div class="value" id="dcaResult">$—</div>
-        <div class="small" id="dcaHint" style="margin-top: 0.25rem;"></div>
+      <div class="card wide-card">
+  <div class="label">DCA adjuster</div>
+  <div class="small">
+    Enter your usual DCA size. This suggests scaling it up or down based on
+    how far price is from the model. Not financial advice—just a helper.
+  </div>
+
+  <div style="margin-top: 0.5rem;">
+    <label class="small" for="dcaBase">Base DCA amount (USD)</label>
+    <input
+      id="dcaBase"
+      type="number"
+      min="0"
+      step="10"
+      value="100"
+      inputmode="decimal"
+    />
+  </div>
+
+  <div
+    class="small"
+    id="dcaMultiplierText"
+    style="margin-top: 0.5rem;"
+  >
+    Multiplier: —
+  </div>
+  <div class="value" id="dcaResult">$—</div>
+  <div class="small" id="dcaHint" style="margin-top: 0.25rem;"></div>
+
+  <!-- New: overview of the percentage logic -->
+  <div
+    class="small"
+    style="margin-top: 0.75rem; border-top: 1px solid rgba(148, 163, 184, 0.4); padding-top: 0.5rem;"
+  >
+    <div class="label" style="margin-bottom: 0.3rem;">
+      Sizing logic (deviation vs model)
+    </div>
+    <div
+      style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0.3rem; font-size: 0.8rem;"
+    >
+      <div>
+        <strong>≤ -40%</strong> — significantly undervalued<br />
+        Suggested size: <strong>1.75×</strong> base DCA
+      </div>
+      <div>
+        <strong>-40% to -20%</strong> — undervalued<br />
+        Suggested size: <strong>1.25×</strong> base DCA
+      </div>
+      <div>
+        <strong>-20% to +20%</strong> — near fair value<br />
+        Suggested size: <strong>1.00×</strong> base DCA
+      </div>
+      <div>
+        <strong>+20% to +40%</strong> — overvalued<br />
+        Suggested size: <strong>0.75×</strong> base DCA
+      </div>
+      <div>
+        <strong>≥ +40%</strong> — significantly overvalued<br />
+        Suggested size: <strong>0.50×</strong> base DCA
       </div>
     </div>
-
+  </div>
+</div>
+</div>
     <div class="chart-card">
       <div class="controls">
         <div class="label">History range</div>
@@ -257,6 +303,16 @@
     </div>
 
     <script>
+      // Format price as USD currency with commas for thousands
+      function formatPrice(price) {
+        return new Intl.NumberFormat('en-US', {
+          style: 'currency',
+          currency: 'USD',
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        }).format(price);
+      }
+
       // Light/dark toggle
       const bodyEl = document.body;
       const themeToggle = document.getElementById('themeToggle');
@@ -349,7 +405,7 @@
 
         multTextEl.textContent =
           'Multiplier: ' + multiplier.toFixed(2) + '× (' + label + ')';
-        resultEl.textContent = '$' + adjusted.toFixed(2);
+        resultEl.textContent = formatPrice(adjusted);
         hintEl.textContent = rationale;
       }
 
@@ -371,6 +427,7 @@
         const badgeContainer = document.getElementById('badgeContainer');
         const explanationEl = document.getElementById('explanation');
         const refreshNoteEl = document.getElementById('refreshNote');
+        const dataStatusEl = document.getElementById('dataStatus');
 
         try {
           const res = await fetch('/api/btc');
@@ -386,19 +443,35 @@
             classification,
             lowerBand,
             upperBand,
-          } = data;
+            cached = false,
+            stale = false,
+            error: apiError,
+            } = data;
 
           asOfEl.textContent = new Date(date).toLocaleString();
           daysSinceEl.textContent = `Days since genesis: ${tDays}`;
 
-          modelPriceEl.textContent = '$' + modelPrice.toFixed(2);
-          marketPriceEl.textContent = '$' + marketPrice.toFixed(2);
+          modelPriceEl.textContent = formatPrice(modelPrice);
+          marketPriceEl.textContent = formatPrice(marketPrice);
           deviationEl.textContent =
             `Deviation: ${deviationPct.toFixed(2)}%` +
             (deviationPct > 0 ? ' above model' : ' below model');
 
           channelEl.textContent =
-            `Channel: $${lowerBand.toFixed(0)} – $${upperBand.toFixed(0)}`;
+            `Channel: ${formatPrice(lowerBand)} – ${formatPrice(upperBand)}`;
+
+        // Data status
+        if (cached && stale) {
+        dataStatusEl.textContent = 'Data status: stale cached (API failed, using last known data)';
+        } else if (cached && !stale) {
+        dataStatusEl.textContent = 'Data status: cached (within cache window)';
+        } else {
+        dataStatusEl.textContent = 'Data status: live (fresh from API)';
+        }
+
+        if (apiError) {
+        dataStatusEl.textContent += ' – ' + apiError;
+        }
 
           let badgeClass = 'fair';
           let badgeText = 'Fair Value';
@@ -431,6 +504,7 @@
           badgeContainer.innerHTML =
             '<span class="badge over">Error</span>';
           explanationEl.textContent = err.message;
+          dataStatusEl.textContent = 'Data status: error loading current data';
         }
       }
 
@@ -508,7 +582,7 @@
                 y: {
                   type: 'logarithmic',
                   ticks: {
-                    callback: (value) => '$' + value,
+                    callback: (value) => formatPrice(value),
                   },
                 },
               },

@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Bitcoin Power Law vs Market Price</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- Chart.js + annotation plugin via CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3"></script>
+    <style>
+      :root {
+        color-scheme: light dark;
+      }
+      body {
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+        max-width: 900px;
+        margin: 2rem auto;
+        padding: 0 1rem 3rem;
+      }
+      h1 {
+        margin-bottom: 0.25rem;
+        font-size: 1.8rem;
+      }
+      .subtitle {
+        color: #777;
+        font-size: 0.9rem;
+        margin-bottom: 1.5rem;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 1rem;
+      }
+      .card {
+        border: 1px solid #2d3748;
+        border-radius: 12px;
+        padding: 1rem 1.25rem;
+        background: rgba(15, 23, 42, 0.85);
+        color: #e2e8f0;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+      }
+      body.light .card {
+        background: #ffffff;
+        color: #1a202c;
+        border-color: #e2e8f0;
+      }
+      .label {
+        font-size: 0.75rem;
+        color: #a0aec0;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        margin-bottom: 0.25rem;
+      }
+      .value {
+        font-size: 1.4rem;
+        font-weight: 600;
+      }
+      .small {
+        font-size: 0.85rem;
+        color: #a0aec0;
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 0.2rem 0.6rem;
+        border-radius: 999px;
+        font-size: 0.75rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+      }
+      .badge.fair {
+        background: rgba(72, 187, 120, 0.15);
+        color: #48bb78;
+        border: 1px solid rgba(72, 187, 120, 0.4);
+      }
+      .badge.over {
+        background: rgba(245, 101, 101, 0.15);
+        color: #fc8181;
+        border: 1px solid rgba(245, 101, 101, 0.4);
+      }
+      .badge.under {
+        background: rgba(66, 153, 225, 0.15);
+        color: #63b3ed;
+        border: 1px solid rgba(66, 153, 225, 0.4);
+      }
+      .chart-card {
+        margin-top: 1.5rem;
+        border-radius: 12px;
+        border: 1px solid #2d3748;
+        padding: 1rem 1.25rem 1.5rem;
+        background: rgba(15, 23, 42, 0.85);
+        color: #e2e8f0;
+      }
+      body.light .chart-card {
+        background: #ffffff;
+        color: #1a202c;
+        border-color: #e2e8f0;
+      }
+      canvas {
+        width: 100%;
+      }
+      #btcChart {
+        max-height: 420px;
+      }
+      #devChart {
+        max-height: 210px; /* half the height of main chart */
+        margin-top: 1rem;
+      }
+      .error {
+        color: #fc8181;
+        margin-top: 0.5rem;
+        font-size: 0.85rem;
+      }
+      .top-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 1rem;
+      }
+      .theme-toggle {
+        cursor: pointer;
+        font-size: 0.8rem;
+        border-radius: 999px;
+        padding: 0.25rem 0.7rem;
+        border: 1px solid #4a5568;
+        color: #e2e8f0;
+        background: transparent;
+      }
+      body.light .theme-toggle {
+        color: #2d3748;
+        border-color: #cbd5e0;
+      }
+      .controls {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        margin-bottom: 0.5rem;
+      }
+      select,
+      button.refresh-btn {
+        font-size: 0.8rem;
+        border-radius: 999px;
+        padding: 0.2rem 0.7rem;
+        border: 1px solid #4a5568;
+        background: transparent;
+        color: #e2e8f0;
+        cursor: pointer;
+      }
+      body.light select,
+      body.light button.refresh-btn {
+        color: #2d3748;
+        border-color: #cbd5e0;
+      }
+      input[type="number"] {
+        width: 100%;
+        padding: 0.35rem 0.5rem;
+        border-radius: 8px;
+        border: 1px solid #4a5568;
+        background: transparent;
+        color: inherit;
+      }
+      body.light input[type="number"] {
+        border-color: #cbd5e0;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="top-row">
+      <div>
+        <h1>Bitcoin Power Law Fair Value</h1>
+        <div class="subtitle">
+          Model vs. market price with deviation and a simple power-law channel.
+        </div>
+      </div>
+      <button id="themeToggle" class="theme-toggle">Toggle theme</button>
+    </div>
+
+    <div id="summary" class="grid" style="margin-bottom: 1rem;">
+      <div class="card">
+        <div class="label">As of</div>
+        <div id="asOf" class="value">—</div>
+        <div id="daysSince" class="small">Days since genesis: —</div>
+        <div class="small" id="refreshNote"></div>
+      </div>
+      <div class="card">
+        <div class="label">Power-law fair value</div>
+        <div id="modelPrice" class="value">—</div>
+        <div id="channel" class="small">Channel: —</div>
+      </div>
+      <div class="card">
+        <div class="label">Market price</div>
+        <div id="marketPrice" class="value">—</div>
+        <div id="deviation" class="small">Deviation: —</div>
+      </div>
+      <div class="card">
+        <div class="label">Valuation</div>
+        <div id="badgeContainer">
+          <span class="badge fair">Loading…</span>
+        </div>
+        <div id="explanation" class="small"></div>
+      </div>
+
+      <!-- NEW: DCA Adjuster card -->
+      <div class="card">
+        <div class="label">DCA adjuster</div>
+        <div class="small">
+          Enter your usual DCA size. This suggests scaling it up or down based on
+          how far price is from the model. Not financial advice—just a helper.
+        </div>
+        <div style="margin-top: 0.5rem;">
+          <label class="small" for="dcaBase">Base DCA amount (USD)</label>
+          <input
+            id="dcaBase"
+            type="number"
+            min="0"
+            step="10"
+            value="100"
+            inputmode="decimal"
+          />
+        </div>
+        <div
+          class="small"
+          id="dcaMultiplierText"
+          style="margin-top: 0.5rem;"
+        >
+          Multiplier: —
+        </div>
+        <div class="value" id="dcaResult">$—</div>
+        <div class="small" id="dcaHint" style="margin-top: 0.25rem;"></div>
+      </div>
+    </div>
+
+    <div class="chart-card">
+      <div class="controls">
+        <div class="label">History range</div>
+        <select id="rangeSelect">
+          <option value="90">Last 90 days</option>
+          <option value="180">Last 180 days</option>
+          <option value="365" selected>Last 365 days</option>
+        </select>
+        <button id="refreshButton" class="refresh-btn">Refresh now</button>
+      </div>
+      <div class="small" style="margin-bottom: 0.5rem;">
+        Top: market price vs. power-law fair value and upper/lower bands (log scale).<br />
+        Bottom: deviation from model (%) with shaded bands:
+        significantly undervalued, undervalued, fair, overvalued, significantly overvalued.
+      </div>
+
+      <!-- Main price chart -->
+      <canvas id="btcChart"></canvas>
+
+      <!-- Deviation % chart -->
+      <canvas id="devChart"></canvas>
+
+      <div id="chartError" class="error"></div>
+    </div>
+
+    <script>
+      // Light/dark toggle
+      const bodyEl = document.body;
+      const themeToggle = document.getElementById('themeToggle');
+
+      function setTheme(theme) {
+        if (theme === 'light') {
+          bodyEl.classList.add('light');
+        } else {
+          bodyEl.classList.remove('light');
+        }
+        localStorage.setItem('btc-theme', theme);
+      }
+
+      (function initTheme() {
+        const saved = localStorage.getItem('btc-theme') || 'dark';
+        setTheme(saved);
+      })();
+
+      themeToggle.addEventListener('click', () => {
+        const isLight = bodyEl.classList.contains('light');
+        setTheme(isLight ? 'dark' : 'light');
+      });
+
+      // --- DCA state + logic ---
+      let latestDcaState = { deviationPct: null };
+
+      function computeDcaMultiplier(deviationPct) {
+        // deviationPct: positive = overvalued, negative = undervalued
+        if (deviationPct === null || isNaN(deviationPct)) {
+          return {
+            multiplier: 1.0,
+            label: 'unknown',
+            rationale: 'Waiting for current valuation data…',
+          };
+        }
+
+        if (deviationPct <= -40) {
+          return {
+            multiplier: 1.75,
+            label: 'significantly undervalued',
+            rationale:
+              'Price is deeply below the model. You might choose to scale up DCA aggressively if your thesis is intact.',
+          };
+        }
+        if (deviationPct <= -20) {
+          return {
+            multiplier: 1.25,
+            label: 'undervalued',
+            rationale:
+              'Price is below the model. You might choose to scale up DCA modestly.',
+          };
+        }
+        if (deviationPct < 20) {
+          return {
+            multiplier: 1.0,
+            label: 'near fair value',
+            rationale:
+              'Price is within about ±20% of the model. Keeping your usual DCA is reasonable.',
+          };
+        }
+        if (deviationPct < 40) {
+          return {
+            multiplier: 0.75,
+            label: 'overvalued',
+            rationale:
+              'Price is above the model. You might choose to scale DCA down somewhat.',
+          };
+        }
+        return {
+          multiplier: 0.5,
+          label: 'significantly overvalued',
+          rationale:
+            'Price is far above the model. You might choose to scale DCA down sharply or wait for more favorable conditions.',
+        };
+      }
+
+      function updateDcaCard() {
+        const baseInput = document.getElementById('dcaBase');
+        const resultEl = document.getElementById('dcaResult');
+        const multTextEl = document.getElementById('dcaMultiplierText');
+        const hintEl = document.getElementById('dcaHint');
+
+        if (!baseInput || !resultEl || !multTextEl || !hintEl) return;
+
+        const base = parseFloat(baseInput.value || '0');
+        const dev = latestDcaState.deviationPct;
+        const { multiplier, label, rationale } = computeDcaMultiplier(dev);
+
+        const adjusted = base * multiplier;
+
+        multTextEl.textContent =
+          'Multiplier: ' + multiplier.toFixed(2) + '× (' + label + ')';
+        resultEl.textContent = '$' + adjusted.toFixed(2);
+        hintEl.textContent = rationale;
+      }
+
+      // Wire input change
+      document.addEventListener('DOMContentLoaded', () => {
+        const baseInput = document.getElementById('dcaBase');
+        if (baseInput) {
+          baseInput.addEventListener('input', updateDcaCard);
+        }
+      });
+
+      async function loadCurrent() {
+        const asOfEl = document.getElementById('asOf');
+        const daysSinceEl = document.getElementById('daysSince');
+        const modelPriceEl = document.getElementById('modelPrice');
+        const marketPriceEl = document.getElementById('marketPrice');
+        const deviationEl = document.getElementById('deviation');
+        const channelEl = document.getElementById('channel');
+        const badgeContainer = document.getElementById('badgeContainer');
+        const explanationEl = document.getElementById('explanation');
+        const refreshNoteEl = document.getElementById('refreshNote');
+
+        try {
+          const res = await fetch('/api/btc');
+          if (!res.ok) throw new Error('API error: ' + res.status);
+          const data = await res.json();
+
+          const {
+            date,
+            tDays,
+            modelPrice,
+            marketPrice,
+            deviationPct,
+            classification,
+            lowerBand,
+            upperBand,
+          } = data;
+
+          asOfEl.textContent = new Date(date).toLocaleString();
+          daysSinceEl.textContent = `Days since genesis: ${tDays}`;
+
+          modelPriceEl.textContent = '$' + modelPrice.toFixed(2);
+          marketPriceEl.textContent = '$' + marketPrice.toFixed(2);
+          deviationEl.textContent =
+            `Deviation: ${deviationPct.toFixed(2)}%` +
+            (deviationPct > 0 ? ' above model' : ' below model');
+
+          channelEl.textContent =
+            `Channel: $${lowerBand.toFixed(0)} – $${upperBand.toFixed(0)}`;
+
+          let badgeClass = 'fair';
+          let badgeText = 'Fair Value';
+          let explanation =
+            'Price is within ±20% of the model. Roughly fair relative to this curve.';
+
+          if (classification === 'overvalued') {
+            badgeClass = 'over';
+            badgeText = 'Overvalued';
+            explanation =
+              'Price is more than 20% above the model. Historically this can align with frothy conditions.';
+          } else if (classification === 'undervalued') {
+            badgeClass = 'under';
+            badgeText = 'Undervalued';
+            explanation =
+              'Price is more than 20% below the model. Historically this has occurred in deep bear markets.';
+          }
+
+          badgeContainer.innerHTML = `<span class="badge ${badgeClass}">${badgeText}</span>`;
+          explanationEl.textContent = explanation;
+
+          const now = new Date();
+          refreshNoteEl.textContent =
+            'Auto-refresh every 30s. Last updated: ' + now.toLocaleTimeString();
+
+          // Update DCA state and card
+          latestDcaState.deviationPct = deviationPct;
+          updateDcaCard();
+        } catch (err) {
+          badgeContainer.innerHTML =
+            '<span class="badge over">Error</span>';
+          explanationEl.textContent = err.message;
+        }
+      }
+
+      let priceChart;
+      let devChart;
+
+      async function loadHistory(days) {
+        const priceCtx = document.getElementById('btcChart').getContext('2d');
+        const devCtx = document.getElementById('devChart').getContext('2d');
+        const chartErrorEl = document.getElementById('chartError');
+        chartErrorEl.textContent = '';
+
+        try {
+          const res = await fetch('/api/history?days=' + days);
+          if (!res.ok) throw new Error('History API error: ' + res.status);
+          const { points } = await res.json();
+
+          const labels = points.map((p) =>
+            new Date(p.date).toLocaleDateString()
+          );
+          const market = points.map((p) => p.marketPrice);
+          const model = points.map((p) => p.modelPrice);
+          const lower = points.map((p) => p.lowerBand);
+          const upper = points.map((p) => p.upperBand);
+          const deviations = points.map((p) => p.deviationPct);
+
+          if (priceChart) priceChart.destroy();
+          if (devChart) devChart.destroy();
+
+          // Main price chart (log scale)
+          priceChart = new Chart(priceCtx, {
+            type: 'line',
+            data: {
+              labels,
+              datasets: [
+                {
+                  label: 'Market price',
+                  data: market,
+                  borderWidth: 1.5,
+                  pointRadius: 0,
+                },
+                {
+                  label: 'Power-law fair value',
+                  data: model,
+                  borderWidth: 1.5,
+                  pointRadius: 0,
+                },
+                {
+                  label: 'Lower band',
+                  data: lower,
+                  borderWidth: 1,
+                  borderDash: [4, 4],
+                  pointRadius: 0,
+                },
+                {
+                  label: 'Upper band',
+                  data: upper,
+                  borderWidth: 1,
+                  borderDash: [4, 4],
+                  pointRadius: 0,
+                },
+              ],
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              interaction: {
+                mode: 'index',
+                intersect: false,
+              },
+              plugins: {
+                legend: {},
+              },
+              scales: {
+                y: {
+                  type: 'logarithmic',
+                  ticks: {
+                    callback: (value) => '$' + value,
+                  },
+                },
+              },
+            },
+          });
+
+          // Deviation % chart (with colored valuation zones)
+          devChart = new Chart(devCtx, {
+            type: 'line',
+            data: {
+              labels,
+              datasets: [
+                {
+                  label: 'Deviation from model (%)',
+                  data: deviations,
+                  borderWidth: 1.2,
+                  pointRadius: 0,
+                },
+              ],
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              interaction: {
+                mode: 'index',
+                intersect: false,
+              },
+              plugins: {
+                legend: { display: true },
+                annotation: {
+                  annotations: {
+                    // Significantly undervalued (<= -40%)
+                    sigUnder: {
+                      type: 'box',
+                      yMin: -80,
+                      yMax: -40,
+                      backgroundColor: 'rgba(99, 179, 237, 0.18)',
+                      borderWidth: 0,
+                    },
+                    // Undervalued (-40% to -20%)
+                    under: {
+                      type: 'box',
+                      yMin: -40,
+                      yMax: -20,
+                      backgroundColor: 'rgba(129, 199, 255, 0.12)',
+                      borderWidth: 0,
+                    },
+                    // Overvalued (20% to 40%)
+                    over: {
+                      type: 'box',
+                      yMin: 20,
+                      yMax: 40,
+                      backgroundColor: 'rgba(252, 129, 129, 0.12)',
+                      borderWidth: 0,
+                    },
+                    // Significantly overvalued (>= 40%)
+                    sigOver: {
+                      type: 'box',
+                      yMin: 40,
+                      yMax: 80,
+                      backgroundColor: 'rgba(252, 129, 129, 0.2)',
+                      borderWidth: 0,
+                    },
+                    // Zero line
+                    zeroLine: {
+                      type: 'line',
+                      yMin: 0,
+                      yMax: 0,
+                      borderWidth: 1,
+                      borderDash: [4, 4],
+                    },
+                  },
+                },
+              },
+              scales: {
+                y: {
+                  type: 'linear',
+                  ticks: {
+                    callback: (value) => value + '%',
+                  },
+                  grid: {
+                    drawBorder: true,
+                  },
+                },
+              },
+            },
+          });
+        } catch (err) {
+          console.error(err);
+          chartErrorEl.textContent =
+            'Unable to load chart data: ' + err.message;
+        }
+      }
+
+      // Setup range and refresh controls
+      const rangeSelect = document.getElementById('rangeSelect');
+      const refreshButton = document.getElementById('refreshButton');
+
+      rangeSelect.addEventListener('change', () => {
+        const days = rangeSelect.value;
+        loadHistory(days);
+      });
+
+      refreshButton.addEventListener('click', () => {
+        loadCurrent();
+        loadHistory(rangeSelect.value);
+      });
+
+      // Initial load
+      loadCurrent();
+      loadHistory(rangeSelect.value);
+
+      // Auto-refresh current summary every 30 seconds
+      setInterval(loadCurrent, 30000);
+    </script>
+  </body>
+</html>

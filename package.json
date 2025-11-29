@@ -2,7 +2,7 @@
   "name": "btc-powerlaw",
   "version": "1.0.0",
   "description": "",
-  "main": "index.js",
+  "main": "app.js",
   "scripts": {
     "start": "node app.js"
   },
@@ -14,6 +14,6 @@
     "express": "^5.1.0"
   },
   "engines": {
-  "node": "20.x"
-}
+    "node": "20.x"
+  }
 }

@@ -8,7 +8,6 @@ app.use(express.static('public'));
 
 // --- Bitcoin Power Law Model ---
 // Simple power law: price = A * (days_since_genesis)^N
-// These are example parameters; you can tweak A / N to better fit your own curve.
 const A = 1.0117e-17; // scaling constant
 const N = 5.82;       // growth exponent
 
@@ -40,6 +39,13 @@ function classifyDeviation(deviation) {
   return 'undervalued';
 }
 
+// ---- Simple in-memory caches to avoid API rate limits ----
+const BTC_CACHE_TTL_MS = 60 * 1000;         // 1 min for current price
+const HISTORY_CACHE_TTL_MS = 10 * 60 * 1000; // 10 min for history
+
+let btcCache = null; // { timestamp, payload }
+const historyCache = new Map(); // key = days, value = { timestamp, payload }
+
 // Simple health check
 app.get('/health', (req, res) => {
   res.send('OK');
@@ -47,15 +53,27 @@ app.get('/health', (req, res) => {
 
 // --- Current-day endpoint: /api/btc ---
 app.get('/api/btc', async (req, res) => {
-  try {
-    const now = new Date();
-    const { t, price: modelPrice } = powerLawFairPrice(now);
+  const now = Date.now();
 
-    // Public BTC USD price endpoint (CoinGecko)
+  // Serve from cache if fresh
+  if (btcCache && now - btcCache.timestamp < BTC_CACHE_TTL_MS) {
+    return res.json({ ...btcCache.payload, cached: true });
+  }
+
+  try {
+    const nowDate = new Date();
+    const { t, price: modelPrice } = powerLawFairPrice(nowDate);
+
     const url =
       'https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd';
 
-    const response = await fetch(url);
+    const response = await fetch(url, {
+      headers: {
+        // Being a bit nicer/clearer to the API
+        'Accept': 'application/json',
+      },
+    });
+
     if (!response.ok) {
       throw new Error(`Failed to fetch BTC price: HTTP ${response.status}`);
     }
@@ -70,8 +88,8 @@ app.get('/api/btc', async (req, res) => {
     const lowerBand = modelPrice * LOWER_MULTIPLIER;
     const upperBand = modelPrice * UPPER_MULTIPLIER;
 
-    res.json({
-      date: now.toISOString(),
+    const payload = {
+      date: nowDate.toISOString(),
       tDays: t,
       modelPrice,
       marketPrice,
@@ -80,9 +98,25 @@ app.get('/api/btc', async (req, res) => {
       classification,
       lowerBand,
       upperBand,
-    });
+    };
+
+    // Update cache
+    btcCache = { timestamp: now, payload };
+
+    res.json(payload);
   } catch (err) {
     console.error('Error in /api/btc:', err);
+
+    // If we have a previous cached value, serve it as "stale" instead of 500
+    if (btcCache) {
+      return res.json({
+        ...btcCache.payload,
+        cached: true,
+        stale: true,
+        error: 'Using cached BTC data because live fetch failed.',
+      });
+    }
+
     res.status(500).json({ error: 'Unable to fetch BTC price or compute model.' });
   }
 });
@@ -91,12 +125,23 @@ app.get('/api/btc', async (req, res) => {
 app.get('/api/history', async (req, res) => {
   try {
     const days = Number(req.query.days || 365);
+    const now = Date.now();
+
+    const cached = historyCache.get(days);
+    if (cached && now - cached.timestamp < HISTORY_CACHE_TTL_MS) {
+      return res.json({ ...cached.payload, cached: true });
+    }
 
     const url =
       `https://api.coingecko.com/api/v3/coins/bitcoin/market_chart` +
       `?vs_currency=usd&days=${days}&interval=daily`;
 
-    const response = await fetch(url);
+    const response = await fetch(url, {
+      headers: {
+        'Accept': 'application/json',
+      },
+    });
+
     if (!response.ok) {
       throw new Error(`Failed to fetch BTC market chart: HTTP ${response.status}`);
     }
@@ -124,12 +169,30 @@ app.get('/api/history', async (req, res) => {
       };
     });
 
-    res.json({
+    const payload = {
       days,
       points,
-    });
+    };
+
+    // Cache history for this range
+    historyCache.set(days, { timestamp: now, payload });
+
+    res.json(payload);
   } catch (err) {
     console.error('Error in /api/history:', err);
+
+    const days = Number(req.query.days || 365);
+    const cached = historyCache.get(days);
+
+    if (cached) {
+      return res.json({
+        ...cached.payload,
+        cached: true,
+        stale: true,
+        error: 'Using cached history because live fetch failed.',
+      });
+    }
+
     res.status(500).json({ error: 'Unable to fetch BTC history or compute model.' });
   }
 });
